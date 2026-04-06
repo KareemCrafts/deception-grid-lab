@@ -212,4 +212,4 @@ deception-grid-lab/
 **Kareem Tamer Yousef**
 - GitHub: [KareemCrafts](https://github.com/KareemCrafts)
 - LinkedIn: [kareem-alshaer-b540a8297](https://linkedin.com/in/kareem-alshaer-b540a8297)
-- Certifications: BTL1, Fortinet NSE 1-3
+
