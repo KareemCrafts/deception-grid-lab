@@ -1,0 +1,145 @@
+<!--
+  Enterprise Deception Grid - Custom Wazuh Detection Rules
+  Author: Kareem Tamer Yousef (KareemCrafts)
+  Project: Enterprise Deception Grid - Active Defense Lab
+  
+  These rules detect attacker interactions with deception assets:
+  - Honey AD accounts (Domain_Admin_Old, Backup_Admin, svc_sql_prod)
+  - Honey SPNs (Kerberoasting detection)
+  - Honey file shares (IT_Department share access)
+  - Password spray patterns against deception assets
+  
+  Installation:
+  1. Copy this file to /var/ossec/etc/rules/honey_account_rules.xml on your Wazuh manager
+  2. Restart Wazuh: systemctl restart wazuh-manager
+  3. Verify: /var/ossec/bin/wazuh-logtest (paste a sample event)
+-->
+
+<group name="deception,honey_accounts,">
+
+  <!-- ============================================= -->
+  <!-- HONEY ACCOUNT AUTHENTICATION ALERTS           -->
+  <!-- ============================================= -->
+
+  <!-- Rule 100100: Any authentication attempt against honey accounts -->
+  <rule id="100100" level="12">
+    <if_sid>60106</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Domain_Admin_Old|Backup_Admin|svc_sql_prod</field>
+    <description>DECEPTION ALERT: Authentication attempt against honey account $(win.eventdata.targetUserName). No legitimate user should access this account. Possible attacker activity.</description>
+    <mitre>
+      <id>T1078.002</id>
+    </mitre>
+    <group>deception,honey_account_auth,</group>
+  </rule>
+
+  <!-- Rule 100101: Failed logon to honey account (brute force / password spray) -->
+  <rule id="100101" level="13">
+    <if_sid>60122</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Domain_Admin_Old|Backup_Admin|svc_sql_prod</field>
+    <description>DECEPTION ALERT: Failed logon attempt against honey account $(win.eventdata.targetUserName) from $(win.eventdata.ipAddress). Indicates active password spray or brute force targeting deception assets.</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <group>deception,honey_account_bruteforce,</group>
+  </rule>
+
+  <!-- Rule 100102: Successful logon to honey account - CRITICAL -->
+  <rule id="100102" level="15">
+    <if_sid>60106</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Domain_Admin_Old|Backup_Admin|svc_sql_prod</field>
+    <field name="win.system.eventID">4624</field>
+    <description>CRITICAL DECEPTION ALERT: Successful logon to honey account $(win.eventdata.targetUserName) from $(win.eventdata.ipAddress). Attacker has compromised deception credentials. Immediate incident response required.</description>
+    <mitre>
+      <id>T1078.002</id>
+    </mitre>
+    <group>deception,honey_account_compromised,</group>
+  </rule>
+
+  <!-- ============================================= -->
+  <!-- KERBEROASTING DETECTION ON HONEY SPNs         -->
+  <!-- ============================================= -->
+
+  <!-- Rule 100110: Kerberos service ticket request for honey SPN -->
+  <rule id="100110" level="14">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">4769</field>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)svc_sql_prod|Domain_Admin_Old|Backup_Admin</field>
+    <description>DECEPTION ALERT: Kerberos service ticket requested for honey SPN account $(win.eventdata.serviceName). Indicates Kerberoasting attack (T1558.003). Attacker is harvesting service ticket hashes for offline cracking.</description>
+    <mitre>
+      <id>T1558.003</id>
+    </mitre>
+    <group>deception,kerberoasting_honey,</group>
+  </rule>
+
+  <!-- Rule 100111: Kerberos TGT request for honey account -->
+  <rule id="100111" level="12">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">4768</field>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)Domain_Admin_Old|Backup_Admin|svc_sql_prod</field>
+    <description>DECEPTION ALERT: Kerberos TGT requested for honey account $(win.eventdata.targetUserName). Indicates AD enumeration or credential abuse targeting deception assets.</description>
+    <mitre>
+      <id>T1558</id>
+    </mitre>
+    <group>deception,kerberos_honey_tgt,</group>
+  </rule>
+
+  <!-- ============================================= -->
+  <!-- HONEY FILE SHARE ACCESS DETECTION             -->
+  <!-- ============================================= -->
+
+  <!-- Rule 100120: Access to honey file share -->
+  <rule id="100120" level="12">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">5140</field>
+    <field name="win.eventdata.shareName" type="pcre2">(?i)IT_Department</field>
+    <description>DECEPTION ALERT: Network share access to honey share $(win.eventdata.shareName) by $(win.eventdata.subjectUserName) from $(win.eventdata.ipAddress). Attacker is enumerating deception file shares.</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+    <group>deception,honey_share_access,</group>
+  </rule>
+
+  <!-- Rule 100121: Honey file accessed -->
+  <rule id="100121" level="13">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">5145</field>
+    <field name="win.eventdata.shareName" type="pcre2">(?i)IT_Department</field>
+    <field name="win.eventdata.relativeTargetName" type="pcre2">(?i)aws_credentials|IT_Passwords|HR_Salary|Internal_Portal|system_backup</field>
+    <description>DECEPTION ALERT: Honey file $(win.eventdata.relativeTargetName) accessed on share $(win.eventdata.shareName) by $(win.eventdata.subjectUserName). Attacker is exfiltrating deception documents.</description>
+    <mitre>
+      <id>T1039</id>
+    </mitre>
+    <group>deception,honey_file_exfiltration,</group>
+  </rule>
+
+  <!-- ============================================= -->
+  <!-- PASSWORD SPRAY PATTERN DETECTION              -->
+  <!-- ============================================= -->
+
+  <!-- Rule 100130: Multiple failed logons to honey accounts (spray pattern) -->
+  <rule id="100130" level="14" frequency="5" timeframe="120">
+    <if_matched_sid>100101</if_matched_sid>
+    <description>DECEPTION ALERT: Password spray detected - $(frequency) failed logon attempts against honey accounts within 2 minutes. Active credential attack in progress from $(win.eventdata.ipAddress).</description>
+    <mitre>
+      <id>T1110.003</id>
+    </mitre>
+    <group>deception,password_spray_detected,</group>
+  </rule>
+
+  <!-- ============================================= -->
+  <!-- LDAP / AD ENUMERATION DETECTION               -->
+  <!-- ============================================= -->
+
+  <!-- Rule 100140: Directory service access to honey account objects -->
+  <rule id="100140" level="11">
+    <if_sid>60106</if_sid>
+    <field name="win.system.eventID">4662</field>
+    <field name="win.eventdata.objectName" type="pcre2">(?i)Domain_Admin_Old|Backup_Admin|svc_sql_prod</field>
+    <description>DECEPTION ALERT: Directory service object access on honey account $(win.eventdata.objectName). Indicates AD enumeration tool activity (BloodHound, SharpHound, or manual LDAP queries).</description>
+    <mitre>
+      <id>T1087.002</id>
+    </mitre>
+    <group>deception,ad_enumeration_honey,</group>
+  </rule>
+
+</group>
